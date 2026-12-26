@@ -30,8 +30,8 @@ cp "$ROOT/index.html" "$ROOT/styles.css" "$ROOT/app.js" "$ASSETS/"
   -A "$ASSETS" \
   --min-sdk-version 26 \
   --target-sdk-version 35 \
-  --version-code 2 \
-  --version-name 1.1 \
+  --version-code 3 \
+  --version-name 1.2 \
   "$BUILD/compiled-res.zip"
 
 find "$ROOT/android/app/src/main/java" "$BUILD/gen" -name '*.java' > "$BUILD/sources.txt"

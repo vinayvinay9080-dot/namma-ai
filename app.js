@@ -12,7 +12,9 @@ const DEFAULT_SETTINGS = {
   length: "short",         // short | detailed
   rate: 1.0,
   theme: "dark",
-  speakReplies: true
+  speakReplies: true,
+  voiceEngine: "natural",  // natural (Gemini TTS) | phone
+  callSpeaker: false       // false = earpiece, true = loudspeaker
 };
 
 let settings = loadJson("namma_settings", DEFAULT_SETTINGS);
@@ -20,6 +22,14 @@ let history = loadJson("namma_history", []);   // [{role:"user"|"model", text}]
 let state = "idle";                            // idle | listening | thinking | speaking
 let lastInputWasVoice = false;
 let voiceInfo = null;
+let fallbackNoteShown = false;
+
+// Phone-call mode state.
+let callActive = false;
+let callMuted = false;
+let callStartedAt = 0;
+let callTimerId = null;
+let relistenTimerId = null;
 
 function loadJson(key, fallback) {
   try {
@@ -53,6 +63,16 @@ function setState(next, statusText) {
   $("statusText").textContent = statusText || labels[next] || labels.idle;
   $("stopSpeakBtn").classList.toggle("hidden", next !== "speaking");
   if (next !== "listening") $("partialText").textContent = "";
+  if (callActive) {
+    const callLabels = {
+      idle: callMuted ? "Muted" : "Connected",
+      listening: "Listening... speak now",
+      thinking: "Thinking...",
+      speaking: "NAMMA AI is speaking"
+    };
+    $("callStatus").textContent = statusText || callLabels[next] || callLabels.idle;
+    if (next !== "listening") $("callPartial").textContent = "";
+  }
 }
 
 let toastTimer = null;
@@ -160,14 +180,27 @@ function renderHistory() {
 
 /* -------------------------------------------------------------- speech */
 
-function speakText(text) {
+const KANGLISH_WORDS = /\b(namaskara|naanu|neenu|nimma|nanna|ivattu|hegide|hegiddira|chennagide|chennagiddini|beku|illa|ide|idu|adu|enu|yaake|yavaga|elli|swalpa|tumbaa|tumaba|sari|houdu|alla|mathadu|mathadthini|heli|helthini|kodi|kodthini|madu|madide|madona|kelasa|oota|aaytu|aaytha|gotilla|gottu|nodi|banni|hogi|barthini|agide|agilla|andre|andare|maga|appa|amma|anna|akka|guru|super|sakkath|chenna)\b/i;
+
+/** Which language code the natural voice should use for this text. */
+function detectSpeechLang(text, langSetting) {
+  if (langSetting === "kn") return "kn-IN";
+  if (langSetting === "en") return "en-IN";
+  const t = String(text || "");
+  if (/[\u0C80-\u0CFF]/.test(t)) return "kn-IN";      // Kannada script
+  if (KANGLISH_WORDS.test(t)) return "kn-IN";          // Kanglish (Latin letters)
+  return "en-IN";
+}
+
+function speakText(text, genderOverride) {
   if (!native || !native.speak) return;
   const clean = String(text || "")
     .replace(/[*_#`>]/g, "")
     .replace(/\s+/g, " ")
     .trim();
   if (!clean) return;
-  native.speak(clean, settings.gender, settings.rate);
+  native.speak(clean, genderOverride || settings.gender, settings.rate,
+    settings.voiceEngine, detectSpeechLang(clean, settings.lang));
 }
 
 function stopSpeaking() {
@@ -186,6 +219,7 @@ function startListening() {
 }
 
 $("micBtn").addEventListener("click", () => {
+  if (callActive) return;
   if (state === "listening") {
     if (native && native.stopListening) native.stopListening();
     setState("idle");
@@ -207,13 +241,51 @@ function confirmCommand(reply) {
   saveHistory();
   addBubble("model", reply, false);
   setState("idle");
-  if (settings.speakReplies) speakText(reply);
+  if (settings.speakReplies || callActive) speakText(reply);
+  else scheduleCallListen(400);
+}
+
+function isCallStartCommand(t) {
+  return /\b(call madu|call maadu|call madi|phone call madu|phone call start|start call|call start|call alli mathadu|call alli maathadu)\b/.test(t);
+}
+function isCallEndCommand(t) {
+  return /\b(end call|call end|call cut|cut madu|call nillisu|hang up|call mugisu)\b/.test(t);
+}
+
+/** Pure call-loop decision: what to do after an event. Used by callbacks. */
+function callNextAction(event, ctx) {
+  if (!ctx.active) return "none";
+  if (event === "speaking-done" || event === "reply-no-voice") {
+    return ctx.muted ? "none" : "listen";
+  }
+  if (event === "speech-error") {
+    if (ctx.code === "permission" || ctx.code === "unavailable") return "end";
+    return ctx.muted ? "none" : "relisten";
+  }
+  if (event === "unmute") return ctx.busy ? "none" : "listen";
+  return "none";
+}
+
+function formatCallTime(totalSeconds) {
+  const m = Math.floor(totalSeconds / 60);
+  const sec = totalSeconds % 60;
+  return String(m).padStart(2, "0") + ":" + String(sec).padStart(2, "0");
 }
 
 /** Returns true when the text was a local command (no API call needed). */
 function tryLocalCommand(rawText) {
   const t = normalize(rawText);
   const has = (re) => re.test(t);
+
+  if (isCallEndCommand(t)) {
+    if (callActive) { endCall("voice"); return true; }
+    confirmCommand("Call start aagilla. Call button press madi.");
+    return true;
+  }
+  if (isCallStartCommand(t)) {
+    if (!callActive) startCall();
+    return true;
+  }
 
   if (has(/^(stop|stop madu|nillisu|saku|quiet)$/) || has(/\bstop (speaking|talking|madu)\b/)) {
     stopSpeaking();
@@ -374,6 +446,7 @@ function handleUserText(rawText) {
     addBubble("model", msg, true);
     updateSetupBanner();
     setState("idle");
+    if (callActive) speakText("First add your Gemini API key in Settings. Call end madi, key add madi, matte call madi.");
     return;
   }
 
@@ -435,6 +508,12 @@ function setLength(len) {
   document.querySelectorAll("#lenSeg button").forEach((b) =>
     b.classList.toggle("active", b.dataset.len === len));
 }
+function setVoiceEngine(engine) {
+  settings.voiceEngine = engine === "phone" ? "phone" : "natural";
+  saveSettings();
+  document.querySelectorAll("#engineSeg button").forEach((b) =>
+    b.classList.toggle("active", b.dataset.engine === settings.voiceEngine));
+}
 function setTheme(theme) {
   settings.theme = theme;
   saveSettings();
@@ -454,17 +533,18 @@ $("voiceQuickBtn").addEventListener("click", () => {
 $("femaleSelect").addEventListener("click", () => { setGender("female"); toast("Female voice selected"); });
 $("maleSelect").addEventListener("click", () => { setGender("male"); toast("Male voice selected"); });
 $("femaleSample").addEventListener("click", () => {
-  if (native && native.speak) {
-    native.speak("Namaskara! Naanu NAMMA AI. Kannada, English, Kanglish, elladallu mathadthini.",
-      "female", settings.rate);
-  }
+  speakText("Namaskara! Naanu NAMMA AI, nimma Karnataka hudugi. Kannada, English, Kanglish, elladallu mathadthini. Heli, enu beku?", "female");
 });
 $("maleSample").addEventListener("click", () => {
-  if (native && native.speak) {
-    native.speak("Namaskara! Naanu NAMMA AI. Nimma kelasa, nanna kelasa. Kelthiri, helthini.",
-      "male", settings.rate);
-  }
+  speakText("Namaskara! Naanu NAMMA AI. Nimma kelasa, nanna kelasa. Kelthiri, helthini.", "male");
 });
+document.querySelectorAll("#engineSeg button").forEach((b) =>
+  b.addEventListener("click", () => {
+    setVoiceEngine(b.dataset.engine);
+    toast(b.dataset.engine === "natural"
+      ? "Natural AI voice selected"
+      : "Phone voice selected");
+  }));
 
 document.querySelectorAll("#langSeg button").forEach((b) =>
   b.addEventListener("click", () => setLang(b.dataset.lang)));
@@ -561,7 +641,9 @@ function updateVoiceNote(json) {
   }
   const kn = voiceInfo.kn || {};
   const en = voiceInfo.en || {};
-  let text = "Voices come from this phone's text-to-speech. ";
+  let text = settings.voiceEngine === "natural"
+    ? "Natural AI voice uses your Gemini key + internet. Phone-voice fallback on this phone: "
+    : "Voices come from this phone's text-to-speech. ";
   if (kn.count > 0 && !kn.sameVoice) {
     text += "Kannada: different female and male voices found on this phone. ";
   } else if (kn.count > 0 && kn.sameVoice) {
@@ -579,10 +661,117 @@ function updateVoiceNote(json) {
   note.textContent = text;
 }
 
+
+/* -------------------------------------------------------- call mode */
+
+function scheduleCallListen(delayMs) {
+  if (!callActive || callMuted) return;
+  clearTimeout(relistenTimerId);
+  relistenTimerId = setTimeout(() => {
+    if (!callActive || callMuted) return;
+    if (state === "speaking" || state === "thinking" || state === "listening") return;
+    startListening();
+  }, delayMs || 400);
+}
+
+function updateCallButtons() {
+  $("callMuteBtn").classList.toggle("active", callMuted);
+  $("callMuteLabel").textContent = callMuted ? "Unmute" : "Mute";
+  $("callSpeakerBtn").classList.toggle("active", !!settings.callSpeaker);
+  $("callSpeakerLabel").textContent = settings.callSpeaker ? "Loudspeaker" : "Earpiece";
+}
+
+function startCall() {
+  if (callActive) return;
+  if (!native || !native.startCall) {
+    toast("Call mode works inside the NAMMA AI app");
+    return;
+  }
+  if (!native.hasApiKey || !native.hasApiKey()) {
+    toast("First add your Gemini API key in Settings");
+    openSettings();
+    return;
+  }
+  closeSettings();
+  stopSpeaking();
+  callActive = true;
+  callMuted = false;
+  callStartedAt = Date.now();
+  let proximity = true;
+  try {
+    const info = JSON.parse(native.startCall(!!settings.callSpeaker) || "{}");
+    proximity = info.proximity !== false;
+  } catch (e) { /* older bridge: assume proximity works */ }
+  $("callNote").textContent = proximity
+    ? "Hold the phone to your ear. Screen will turn off, like a real call. Move it away to see the screen again."
+    : "This phone does not support proximity screen-off, so the screen may stay on during the call.";
+  $("callScreen").classList.remove("hidden");
+  $("callTimer").textContent = "00:00";
+  updateCallButtons();
+  clearInterval(callTimerId);
+  callTimerId = setInterval(() => {
+    $("callTimer").textContent =
+      formatCallTime(Math.floor((Date.now() - callStartedAt) / 1000));
+  }, 500);
+  setState("thinking", "Connecting...");
+  const greeting = settings.gender === "male"
+    ? "Namaskara Vinay, naanu NAMMA AI. Heli, enu beku?"
+    : "Namaskara Vinay, naanu NAMMA AI, nimma Karnataka hudugi. Heli, enu beku?";
+  history.push({ role: "model", text: greeting });
+  saveHistory();
+  addBubble("model", greeting, false);
+  // Speaking-state callback starts the listen loop when greeting finishes.
+  speakText(greeting);
+}
+
+function endCall(reason) {
+  if (!callActive) return;
+  const seconds = Math.floor((Date.now() - callStartedAt) / 1000);
+  callActive = false;
+  callMuted = false;
+  clearInterval(callTimerId);
+  clearTimeout(relistenTimerId);
+  if (native && native.endCall) native.endCall();
+  if (native && native.stopListening) native.stopListening();
+  stopSpeaking();
+  $("callScreen").classList.add("hidden");
+  setState("idle");
+  addBubble("model", "Call ended. Duration " + formatCallTime(seconds) + ".", false);
+  toast("Call ended");
+}
+
+$("callBtn").addEventListener("click", startCall);
+$("callEndBtn").addEventListener("click", () => endCall("button"));
+$("callMuteBtn").addEventListener("click", () => {
+  callMuted = !callMuted;
+  updateCallButtons();
+  if (callMuted) {
+    clearTimeout(relistenTimerId);
+    if (native && native.stopListening) native.stopListening();
+    if (state === "listening") setState("idle", "Muted");
+    else $("callStatus").textContent = "Muted";
+  } else {
+    $("callStatus").textContent = "Connected";
+    const action = callNextAction("unmute", {
+      active: callActive,
+      busy: state === "speaking" || state === "thinking" || state === "listening"
+    });
+    if (action === "listen") scheduleCallListen(250);
+  }
+});
+$("callSpeakerBtn").addEventListener("click", () => {
+  settings.callSpeaker = !settings.callSpeaker;
+  saveSettings();
+  updateCallButtons();
+  if (native && native.setCallSpeaker) native.setCallSpeaker(!!settings.callSpeaker);
+  toast(settings.callSpeaker ? "Loudspeaker on" : "Earpiece on");
+});
+
 /* ------------------------------------------------- native callbacks */
 
 window.__namma = {
   onBack: function () {
+    if (callActive) { endCall("back"); return true; }
     if (!$("settings").classList.contains("hidden")) { closeSettings(); return true; }
     return false;
   },
@@ -592,6 +781,7 @@ window.__namma = {
   },
   onSpeechPartial: function (text) {
     $("partialText").textContent = text || "";
+    if (callActive) $("callPartial").textContent = text || "";
   },
   onSpeechLevel: function (rms) {
     const bars = document.querySelectorAll("#wave span");
@@ -607,12 +797,39 @@ window.__namma = {
     handleUserText(text);
   },
   onSpeechError: function (code, message) {
+    if (callActive) {
+      const action = callNextAction("speech-error", {
+        active: true, muted: callMuted, code: code
+      });
+      if (action === "end") {
+        endCall("error");
+        addBubble("model", message, true);
+        return;
+      }
+      // No-speech / recognizer hiccup in a call: brief pause, listen again.
+      setState("idle", callMuted ? "Muted" : "I did not hear that. Listening again...");
+      if (action === "relisten") scheduleCallListen(900);
+      return;
+    }
     setState("idle");
     addBubble("model", message, true);
   },
   onSpeakingState: function (isSpeaking) {
-    if (isSpeaking) setState("speaking");
-    else if (state === "speaking") setState("idle");
+    if (isSpeaking) { setState("speaking"); return; }
+    if (state === "speaking" || state === "thinking") setState("idle");
+    // Call loop: reply finished -> listen again automatically.
+    const action = callNextAction("speaking-done", {
+      active: callActive, muted: callMuted
+    });
+    if (action === "listen") scheduleCallListen(350);
+  },
+  onVoiceFallback: function (message) {
+    if (fallbackNoteShown) return;
+    fallbackNoteShown = true;
+    const bar = $("voiceStatusBar");
+    bar.textContent = message;
+    bar.classList.remove("hidden");
+    setTimeout(() => bar.classList.add("hidden"), 6000);
   },
   onTtsError: function (message) {
     toast(message);
@@ -631,20 +848,25 @@ window.__namma = {
       addBubble("model", msg, true);
       setState("idle");
       if (code === 400 || code === 401 || code === 403) updateSetupBanner();
+      if (callActive) speakText(msg);
       return;
     }
     const reply = extractReply(body);
     if (!reply) {
-      addBubble("model", "I got an empty reply. Please ask once more.", true);
+      const emptyMsg = "I got an empty reply. Please ask once more.";
+      addBubble("model", emptyMsg, true);
       setState("idle");
+      if (callActive) speakText(emptyMsg);
       return;
     }
     history.push({ role: "model", text: reply });
     saveHistory();
     addBubble("model", reply, false);
     setState("idle");
-    if (settings.speakReplies && (lastInputWasVoice || settings.speakReplies)) {
+    if (callActive || settings.speakReplies) {
       speakText(reply);
+    } else {
+      scheduleCallListen(400);
     }
   }
 };
@@ -652,6 +874,7 @@ window.__namma = {
 /* ---------------------------------------------------------------- init */
 
 setGender(settings.gender);
+setVoiceEngine(settings.voiceEngine);
 setLang(settings.lang);
 setLength(settings.length);
 setTheme(settings.theme);

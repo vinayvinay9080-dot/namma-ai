@@ -40,6 +40,12 @@
     </div>
     <div id="statusPill"><span id="statusDot"></span><span id="statusText">Tap the mic and talk</span></div>
     <div id="partialText" aria-live="polite"></div>
+    <div id="voiceStatusBar" class="hidden" role="status"></div>
+    <button id="callBtn" type="button">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72c.127.96.361 1.903.7 2.81a2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45c.907.339 1.85.573 2.81.7A2 2 0 0 1 22 16.92z"/></svg>
+      <span>Call NAMMA AI</span>
+    </button>
+    <p class="call-hint">Talk like a phone call &mdash; earpiece voice, screen off near your ear</p>
     <button id="stopSpeakBtn" class="stop-btn hidden" type="button">
       <svg viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="6" width="12" height="12" rx="2"/></svg>
       Stop speaking
@@ -94,13 +100,19 @@
 
     <div class="card">
       <h2>Voice</h2>
-      <div class="voice-grid">
+      <label class="field-label" style="margin-top:0">Voice engine</label>
+      <div class="segmented" id="engineSeg">
+        <button type="button" data-engine="natural">Natural AI voice</button>
+        <button type="button" data-engine="phone">Phone voice</button>
+      </div>
+      <p class="hint" style="margin-top:9px">Natural AI voice is a young Karnataka girl / friendly Indian male voice. It uses your Gemini key and internet (Gemini quota), and falls back to the phone voice automatically if it cannot play. Phone voice is offline and free, but sounds like your phone's text-to-speech.</p>
+      <div class="voice-grid" style="margin-top:13px">
         <div class="voice-card" id="femaleCard">
           <div class="voice-avatar female">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 3.6-6.5 8-6.5s8 2.5 8 6.5"/></svg>
           </div>
           <div class="voice-name">Female Voice</div>
-          <div class="voice-desc">Friendly, pleasant</div>
+          <div class="voice-desc">Natural Karnataka girl voice</div>
           <div class="btn-row center">
             <button class="ghost-btn small" id="femaleSample" type="button">Play sample</button>
             <button class="primary-btn small" id="femaleSelect" type="button">Select</button>
@@ -111,7 +123,7 @@
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 3.6-6.5 8-6.5s8 2.5 8 6.5"/></svg>
           </div>
           <div class="voice-name">Male Voice</div>
-          <div class="voice-desc">Friendly, confident</div>
+          <div class="voice-desc">Friendly Indian male voice</div>
           <div class="btn-row center">
             <button class="ghost-btn small" id="maleSample" type="button">Play sample</button>
             <button class="primary-btn small" id="maleSelect" type="button">Select</button>
@@ -156,10 +168,48 @@
 
     <div class="card">
       <h2>Privacy</h2>
-      <p class="hint">Your Gemini key stays on this phone. NAMMA AI listens only when you tap the mic — there is no background recording. Chat history is saved only inside this app; clear it anytime above.</p>
+      <p class="hint">Your Gemini key stays on this phone. NAMMA AI listens only when you tap the mic or during a call you started — there is no background recording. In call mode the screen turns off near your ear, like a real phone call, and comes back when you move the phone away. Chat history is saved only inside this app; clear it anytime above.</p>
       <h2 class="mt">About</h2>
-      <p class="hint">NAMMA AI — a smart voice assistant that understands Kannada, English and Kanglish. Say things like &ldquo;Female voice alli mathadu&rdquo;, &ldquo;Male voice ge change madu&rdquo;, &ldquo;Kannada dalli mathadu&rdquo; or &ldquo;Short answer kodi&rdquo;.</p>
+      <p class="hint">NAMMA AI — a smart voice assistant that understands Kannada, English and Kanglish. Say things like &ldquo;Female voice alli mathadu&rdquo;, &ldquo;Male voice ge change madu&rdquo;, &ldquo;Kannada dalli mathadu&rdquo;, &ldquo;Short answer kodi&rdquo;, or &ldquo;Call madu&rdquo; to start a phone-style call. Say &ldquo;End call&rdquo; to finish.</p>
       <p class="about-brand">NAMMA AI &bull; Built by Vinay</p>
+    </div>
+  </section>
+
+  <!-- Phone-call mode -->
+  <section id="callScreen" class="hidden" aria-label="Call with NAMMA AI">
+    <div class="call-top">
+      <div id="callAvatar">
+        <div class="orb-ring ring1"></div>
+        <div class="orb-ring ring2"></div>
+        <div id="callAvatarCore">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 3.6-6.5 8-6.5s8 2.5 8 6.5"/></svg>
+        </div>
+      </div>
+      <div class="call-name">NAMMA AI</div>
+      <div id="callStatus">Connecting...</div>
+      <div id="callTimer">00:00</div>
+      <div id="callPartial" aria-live="polite"></div>
+      <p id="callNote" class="call-note"></p>
+    </div>
+    <div class="call-actions">
+      <div class="call-action">
+        <button id="callMuteBtn" class="call-round" type="button" aria-label="Mute">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="2.5" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0"/><path d="M12 17.5V21"/></svg>
+        </button>
+        <span id="callMuteLabel">Mute</span>
+      </div>
+      <div class="call-action">
+        <button id="callEndBtn" class="call-round end" type="button" aria-label="End call">
+          <svg class="hangup" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72c.127.96.361 1.903.7 2.81a2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45c.907.339 1.85.573 2.81.7A2 2 0 0 1 22 16.92z"/></svg>
+        </button>
+        <span>End call</span>
+      </div>
+      <div class="call-action">
+        <button id="callSpeakerBtn" class="call-round" type="button" aria-label="Speaker">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5 6 9H3v6h3l5 4z"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/><path d="M18.5 5.5a9 9 0 0 1 0 13"/></svg>
+        </button>
+        <span id="callSpeakerLabel">Earpiece</span>
+      </div>
     </div>
   </section>
 

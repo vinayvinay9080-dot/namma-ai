@@ -1,0 +1,12 @@
+# Build outputs
+android/build/
+dist/
+*.apk
+*.idsig
+
+# Signing keys - never publish
+*.keystore
+*.jks
+
+# Local sync metadata
+*.muse-github-snapshot-sync.json

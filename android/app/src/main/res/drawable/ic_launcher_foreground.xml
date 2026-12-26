@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <!-- glowing orb ring -->
+    <path android:fillColor="#1E2A6E"
+        android:pathData="M54,14m-40,0a40,40 0,1 1,80 0a40,40 0,1 1,-80 0" />
+    <path android:fillColor="#4338CA"
+        android:pathData="M54,20m-34,0a34,34 0,1 1,68 0a34,34 0,1 1,-68 0" />
+    <path android:fillColor="#7C3AED"
+        android:pathData="M54,27m-27,0a27,27 0,1 1,54 0a27,27 0,1 1,-54 0" />
+    <!-- microphone -->
+    <path android:fillColor="#FFFFFF"
+        android:pathData="M54,34c-4.4,0 -8,3.6 -8,8v12c0,4.4 3.6,8 8,8s8,-3.6 8,-8L62,42c0,-4.4 -3.6,-8 -8,-8z" />
+    <path android:strokeColor="#FACC15" android:strokeWidth="4" android:strokeLineCap="round"
+        android:pathData="M40,54a14,14 0,0 0,28 0" />
+    <path android:strokeColor="#FACC15" android:strokeWidth="4" android:strokeLineCap="round"
+        android:pathData="M54,68v8" />
+    <path android:strokeColor="#FACC15" android:strokeWidth="4" android:strokeLineCap="round"
+        android:pathData="M45,78h18" />
+    <!-- sound dots -->
+    <path android:fillColor="#22D3EE" android:pathData="M28,42m-3,0a3,3 0,1 1,6 0a3,3 0,1 1,-6 0" />
+    <path android:fillColor="#22D3EE" android:pathData="M80,42m-3,0a3,3 0,1 1,6 0a3,3 0,1 1,-6 0" />
+    <path android:fillColor="#F472B6" android:pathData="M54,12m-3,0a3,3 0,1 1,6 0a3,3 0,1 1,-6 0" />
+</vector>
